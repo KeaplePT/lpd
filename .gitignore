@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.db
+*.sqlite
+*.log
+*.key
+*.pem
+venv/
+.env
+*.zip
+*.vdi
