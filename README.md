@@ -1,13 +1,17 @@
-# Aplicação de Segurança Informática — LPD 2026/2027
+# LPD 2026/2027
 
-Ferramenta de segurança em Python (Kali Linux) para a UC de Linguagens de
-Programação Dinâmicas. Trabalho individual — José Ribeiro, nº 29148.
+Projeto de Linguagens de Programação Dinâmicas, Mestrado em Engenharia de Cibersegurança e Cibercrime (IPBeja).
 
-## Módulos (em construção)
-- [ ] Port scanner
-- [ ] UDP flood / SYN flood
-- [ ] Analisador de logs
-- [ ] Mensagens seguras (cliente/servidor)
-- [ ] Password manager com 2FA
-- [ ] Honeypot
-- [ ] Geração de relatórios (PDF/CSV/SQLite)
+José Ribeiro, n.º 29148
+
+Aplicação em Python para Kali Linux com várias ferramentas de segurança.
+
+## O que vai ter
+
+- Port scanner
+- UDP flood e SYN flood
+- Análise de logs
+- Mensagens seguras entre cliente e servidor
+- Gestor de passwords com 2FA
+- Honeypot
+- Relatórios em PDF, CSV e SQLite
