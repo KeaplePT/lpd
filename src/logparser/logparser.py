@@ -205,15 +205,27 @@ def main():
 
     eventos = []
     if args.ssh:
-        if os.path.exists(args.ssh):
-            eventos += analisar_ssh(args.ssh, leitor)
-        else:
+        if not os.path.exists(args.ssh):
             print(f"[!] Log SSH nao encontrado: {args.ssh}")
-    if args.http:
-        if os.path.exists(args.http):
-            eventos += analisar_http(args.http, leitor)
         else:
+            try:
+                eventos += analisar_ssh(args.ssh, leitor)
+            except PermissionError:
+                print(f"[!] Sem permissao para ler o log SSH: {args.ssh}")
+                print(f"    Da permissao de leitura com: sudo chmod +r {args.ssh}")
+            except OSError as e:
+                print(f"[!] Erro ao ler o log SSH {args.ssh}: {e}")
+    if args.http:
+        if not os.path.exists(args.http):
             print(f"[!] Log HTTP nao encontrado: {args.http}")
+        else:
+            try:
+                eventos += analisar_http(args.http, leitor)
+            except PermissionError:
+                print(f"[!] Sem permissao para ler o log HTTP: {args.http}")
+                print(f"    Da permissao de leitura com: sudo chmod +r {args.http}")
+            except OSError as e:
+                print(f"[!] Erro ao ler o log HTTP {args.http}: {e}")
 
     if not eventos:
         print("[-] Nenhum evento relevante encontrado.")
@@ -222,7 +234,11 @@ def main():
     resumo(eventos)
     escrever_csv(eventos, args.output)
     if args.png:
-        grafico_png(eventos, args.png)
+        try:
+            grafico_png(eventos, args.png)
+        except ImportError:
+            print("[!] matplotlib nao instalado; grafico PNG ignorado.")
+            print("    Instala com: pip install matplotlib")
 
     if leitor is not None:
         leitor.close()
