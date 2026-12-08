@@ -53,6 +53,12 @@ RE_SSH_MODERNO = re.compile(
     r"^(?P<ts>\w{3}\s+\d+\s[\d:]+).*sshd.*from\s+\[(?P<ip>\d{1,3}(?:\.\d{1,3}){3})\].*invalid user"
 )
 
+# SSH moderno, linha de penalizacao (aparece mesmo quando nao ha "drop connection"):
+# "... sshd[648]: srclimit_penalise: 1.2.3.4/32: activating ipv4 penalty ... invalid user"
+RE_SSH_PENALIZACAO = re.compile(
+    r"^(?P<ts>\w{3}\s+\d+\s[\d:]+).*sshd.*srclimit_penalise:\s+(?P<ip>\d{1,3}(?:\.\d{1,3}){3})/\d+:.*invalid user"
+)
+
 # HTTP/Apache Common Log Format
 RE_HTTP = re.compile(
     r'^(?P<ip>\d{1,3}(?:\.\d{1,3}){3}).*\[(?P<ts>[^\]]+)\]\s+"(?P<pedido>[^"]*)"\s+(?P<estado>\d{3})'
@@ -94,6 +100,9 @@ def hora_do_timestamp(ts):
 def analisar_ssh(caminho, leitor):
     """Lê um log de SSH (clássico e/ou moderno) e devolve os eventos de falha."""
     eventos = []
+    # o sshd moderno pode escrever 2 linhas para a mesma tentativa
+    # (penalizacao + drop connection); guardamos (timestamp, ip) para nao contar 2 vezes
+    vistos_moderno = set()
     with open(caminho, "r", errors="ignore") as f:
         for linha in f:
             # tenta primeiro o formato classico
@@ -103,10 +112,13 @@ def analisar_ssh(caminho, leitor):
                 ip, ts = m.group("ip"), m.group("ts")
                 detalhe = m.group("tipo").lower()
             else:
-                # tenta o formato moderno do journald
-                m = RE_SSH_MODERNO.search(linha)
+                # tenta os formatos modernos do journald
+                m = RE_SSH_MODERNO.search(linha) or RE_SSH_PENALIZACAO.search(linha)
                 if m:
                     ip, ts = m.group("ip"), m.group("ts")
+                    if (ts, ip) in vistos_moderno:
+                        continue
+                    vistos_moderno.add((ts, ip))
                     detalhe = "tentativa com utilizador invalido"
             if detalhe:
                 eventos.append({
