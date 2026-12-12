@@ -1,41 +1,35 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Cliente de Mensagens Seguras - Projeto LPD (versão mínima)
------------------------------------------------------------
-Liga-se ao servidor, cifra cada mensagem com a chave SIMÉTRICA partilhada
-(Fernet), envia-a e mostra a resposta (também cifrada) depois de decifrar.
+"""Cliente de Mensagens Seguras - Projeto LPD
+-------------------------------------------
+Liga-se ao servidor, cifra cada mensagem com a chave SIMETRICA partilhada
+(Fernet), envia-a e mostra a resposta (tambem cifrada) depois de decifrar.
 
 Uso interativo:
   python3 msgclient.py [--host 127.0.0.1] [--porta 5050]
   (escreva mensagens; 'sair' termina)
 
-Uso não interativo (para testes):
+Uso nao interativo (para testes):
   python3 msgclient.py -m "ola servidor"
 """
 
 import socket
 import argparse
-import os
 import sys
-from cryptography.fernet import Fernet
-
-PASTA = os.path.dirname(os.path.abspath(__file__))
-FICHEIRO_CHAVE = os.path.join(PASTA, "chave.key")
-
-
-def carregar_chave():
-    if not os.path.exists(FICHEIRO_CHAVE):
-        print("[!] Falta 'chave.key'. Corra: python3 gerar_chave.py")
-        sys.exit(1)
-    with open(FICHEIRO_CHAVE, "rb") as f:
-        return Fernet(f.read())
+from cryptography.fernet import InvalidToken
+from comum import carregar_chave, enviar_cifrado, receber_cifrado
 
 
 def enviar(sock, fernet, texto):
     """Cifra e envia uma mensagem; devolve a resposta decifrada."""
-    sock.sendall(fernet.encrypt(texto.encode()))   # cifra antes de enviar
-    resposta = sock.recv(4096)                      # recebe resposta cifrada
-    return fernet.decrypt(resposta).decode()        # decifra para mostrar
+    enviar_cifrado(sock, fernet.encrypt(texto.encode()))   # cifra antes de enviar
+    resposta = receber_cifrado(sock)                       # resposta cifrada e completa
+    if resposta is None:
+        raise ConnectionError("o servidor fechou a ligacao")
+    try:
+        return fernet.decrypt(resposta).decode()         # decifra para mostrar
+    except InvalidToken:
+        return "[!] resposta invalida ou adulterada"
 
 
 def main():
@@ -49,7 +43,11 @@ def main():
 
     # ligar ao servidor TCP
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.connect((args.host, args.porta))
+    try:
+        sock.connect((args.host, args.porta))
+    except OSError:
+        print(f"[!] Servidor indisponivel em {args.host}:{args.porta}")
+        sys.exit(1)
     print(f"[*] Ligado a {args.host}:{args.porta}")
 
     try:
@@ -64,6 +62,10 @@ def main():
                     break
                 if texto:
                     print(f"[servidor] {enviar(sock, fernet, texto)}")
+    except (ConnectionError, OSError) as erro:
+        print(f"[!] Ligacao perdida: {erro}")
+    except (KeyboardInterrupt, EOFError):
+        print()
     finally:
         sock.close()
         print("[*] Ligacao fechada.")

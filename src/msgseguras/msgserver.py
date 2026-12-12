@@ -1,35 +1,45 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Servidor de Mensagens Seguras - Projeto LPD (versão mínima)
-------------------------------------------------------------
+"""Servidor de Mensagens Seguras - Projeto LPD
+--------------------------------------------
 Servidor TCP que recebe mensagens CIFRADAS de um cliente, decifra-as com
-uma chave SIMÉTRICA partilhada (Fernet) e responde também de forma cifrada.
+uma chave SIMETRICA partilhada (Fernet) e responde tambem de forma cifrada.
 
-A chave simétrica é lida do ficheiro 'chave.key' (gerar com gerar_chave.py).
-Cliente e servidor têm de partilhar a mesma chave.
+A chave simetrica e lida do ficheiro 'chave.key' (gerar com gerar_chave.py).
+Cliente e servidor tem de partilhar a mesma chave.
 
 Fernet garante confidencialidade e integridade (deteta mensagens adulteradas).
+Cada mensagem leva 4 bytes com o tamanho antes da mensagem (ver comum.py).
 
 Uso:
   python3 msgserver.py [--host 0.0.0.0] [--porta 5050]"""
 
 import socket
 import argparse
-import os
-import sys
-from cryptography.fernet import Fernet, InvalidToken
-
-PASTA = os.path.dirname(os.path.abspath(__file__))
-FICHEIRO_CHAVE = os.path.join(PASTA, "chave.key")
+from cryptography.fernet import InvalidToken
+from comum import carregar_chave, enviar_cifrado, receber_cifrado
 
 
-def carregar_chave():
-    """Lê a chave simétrica partilhada do ficheiro."""
-    if not os.path.exists(FICHEIRO_CHAVE):
-        print("[!] Falta 'chave.key'. Corra: python3 gerar_chave.py")
-        sys.exit(1)
-    with open(FICHEIRO_CHAVE, "rb") as f:
-        return Fernet(f.read())
+def atender(ligacao, fernet):
+    """Trata as mensagens de um cliente ate ele fechar a ligacao."""
+    while True:
+        try:
+            cifrado = receber_cifrado(ligacao)
+        except ValueError as erro:
+            print(f"    [!] {erro}, ligacao fechada.")
+            return
+        if cifrado is None:
+            return                       # cliente fechou a ligacao
+        try:
+            # decifrar e verificar integridade
+            mensagem = fernet.decrypt(cifrado).decode()
+        except InvalidToken:
+            print("    [!] Mensagem invalida ou adulterada.")
+            continue
+        print(f"    [cliente] {mensagem}")
+        # responder de forma cifrada
+        resposta = f"recebido: {mensagem}".encode()
+        enviar_cifrado(ligacao, fernet.encrypt(resposta))
 
 
 def main():
@@ -50,24 +60,14 @@ def main():
 
     try:
         while True:
-            # aceita uma ligacao de cada vez (versao minima)
+            # aceita uma ligacao de cada vez
             ligacao, endereco = servidor.accept()
             print(f"[+] Ligacao de {endereco[0]}:{endereco[1]}")
             with ligacao:
-                while True:
-                    dados = ligacao.recv(4096)   # recebe bytes cifrados
-                    if not dados:
-                        break                    # cliente fechou a ligacao
-                    try:
-                        # decifrar e verificar integridade
-                        mensagem = fernet.decrypt(dados).decode()
-                    except InvalidToken:
-                        print("    [!] Mensagem invalida ou adulterada.")
-                        continue
-                    print(f"    [cliente] {mensagem}")
-                    # responder de forma cifrada
-                    resposta = f"recebido: {mensagem}".encode()
-                    ligacao.sendall(fernet.encrypt(resposta))
+                try:
+                    atender(ligacao, fernet)
+                except ConnectionError:
+                    print("    [!] O cliente fechou a ligacao de forma abrupta.")
             print(f"[-] Ligacao com {endereco[0]} terminada.")
     except KeyboardInterrupt:
         print("\n[*] Servidor encerrado.")
