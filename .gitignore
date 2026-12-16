@@ -9,3 +9,4 @@ venv/
 .env
 *.zip
 *.vdi
+segredo_2fa.txt
