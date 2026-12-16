@@ -15,17 +15,19 @@ Segurança:
 Operações: criar, atualizar, apagar, consultar (listar/ver).
 
 Uso:
-  python3 pwmanager.py init                      # gera chaves RSA e segredo 2FA
-  python3 pwmanager.py add URL USER PASS         # cria registo
+  python3 pwmanager.py init [--force]            # gera chaves RSA e segredo 2FA
+  python3 pwmanager.py add URL USER              # cria registo (pede a password)
   python3 pwmanager.py list                      # lista registos (sem passwords)
   python3 pwmanager.py get <id>                  # consulta (pede código 2FA)
-  python3 pwmanager.py update <id> --pass NOVA   # atualiza
+  python3 pwmanager.py update <id> --pass        # atualiza (pede a password nova)
   python3 pwmanager.py delete <id>               # apaga"""
 
 import argparse
 import sqlite3     # base de dados local
 import os
 import base64      # converter bytes cifrados em texto para guardar na BD
+import getpass     # ler a password sem a mostrar nem a deixar no historico
+import sys
 
 import pyotp       # geracao/validacao de codigos 2FA (TOTP)
 from cryptography.hazmat.primitives.asymmetric import rsa, padding
@@ -42,7 +44,18 @@ SEGREDO_2FA = os.path.join(PASTA, "segredo_2fa.txt")   # segredo partilhado TOTP
 # ---------------------------------------------------------------------------
 # Inicializacao: criar chaves RSA, segredo 2FA e base de dados
 # ---------------------------------------------------------------------------
-def init():
+def init(forcar=False):
+    # 0) Nao deixar apagar um cofre que ja existe: com chaves novas as
+    #    passwords antigas deixavam de se conseguir decifrar
+    if os.path.exists(CHAVE_PRIV) and not forcar:
+        print("[!] Ja existe um cofre nesta pasta (chave_privada.pem).")
+        print("    Correr init outra vez trocava as chaves e as passwords guardadas")
+        print("    deixavam de se conseguir decifrar. Use 'init --force' para")
+        print("    recomecar do zero (apaga tambem os registos).")
+        return
+    if forcar and os.path.exists(BD):
+        os.remove(BD)   # registos antigos ja nao servem com chaves novas
+
     # 1) Gerar par de chaves RSA (2048 bits e seguro e rapido o suficiente)
     chave = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
@@ -91,6 +104,25 @@ def init():
 # ---------------------------------------------------------------------------
 # Funcoes auxiliares de cifra/decifra
 # ---------------------------------------------------------------------------
+def verificar_init():
+    """Sai com uma mensagem clara se o cofre ainda nao foi criado."""
+    if not (os.path.exists(CHAVE_PUB) and os.path.exists(BD)):
+        print("[!] Cofre nao inicializado. Corra primeiro: python3 pwmanager.py init")
+        sys.exit(1)
+
+
+def pedir_password():
+    """Pede a password duas vezes sem a mostrar no ecra."""
+    while True:
+        p1 = getpass.getpass("Password: ")
+        if not p1:
+            print("[-] A password nao pode ficar vazia.")
+            continue
+        if p1 == getpass.getpass("Repita a password: "):
+            return p1
+        print("[-] As passwords nao coincidem, tente outra vez.")
+
+
 def carregar_chave_publica():
     with open(CHAVE_PUB, "rb") as f:
         return serialization.load_pem_public_key(f.read())
@@ -117,11 +149,15 @@ def decifrar(password_b64):
     """Decifra (base64 -> bytes -> texto) usando a chave privada."""
     priv = carregar_chave_privada()
     cifrado = base64.b64decode(password_b64)
-    texto = priv.decrypt(
-        cifrado,
-        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                     algorithm=hashes.SHA256(), label=None),
-    )
+    try:
+        texto = priv.decrypt(
+            cifrado,
+            padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                         algorithm=hashes.SHA256(), label=None),
+        )
+    except ValueError:
+        # acontece quando a chave privada nao e a que cifrou este registo
+        return "<nao foi possivel decifrar: a chave privada nao corresponde>"
     return texto.decode()
 
 
@@ -205,22 +241,27 @@ def update(id_, nova_url, novo_user, nova_pass):
 
 def delete(id_):
     conn = sqlite3.connect(BD)
-    conn.execute("DELETE FROM registos WHERE id=?", (id_,))
+    cur = conn.execute("DELETE FROM registos WHERE id=?", (id_,))
     conn.commit()
     conn.close()
-    print(f"[*] Registo {id_} apagado.")
+    if cur.rowcount == 0:
+        print(f"[-] Registo {id_} nao encontrado, nada foi apagado.")
+    else:
+        print(f"[*] Registo {id_} apagado.")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Password Manager com 2FA (Projeto LPD).")
     sub = parser.add_subparsers(dest="comando", required=True)
 
-    sub.add_parser("init", help="gerar chaves, 2FA e base de dados")
+    p_init = sub.add_parser("init", help="gerar chaves, 2FA e base de dados")
+    p_init.add_argument("--force", action="store_true",
+                        help="recomecar do zero mesmo que ja exista um cofre")
 
     p_add = sub.add_parser("add", help="criar registo")
     p_add.add_argument("url")
     p_add.add_argument("utilizador")
-    p_add.add_argument("password")
+    # a password deixou de ir na linha de comandos porque ficava no historico da shell
 
     sub.add_parser("list", help="listar registos (sem passwords)")
 
@@ -231,7 +272,8 @@ def main():
     p_up.add_argument("id", type=int)
     p_up.add_argument("--url")
     p_up.add_argument("--user")
-    p_up.add_argument("--pass", dest="passwd")
+    p_up.add_argument("--pass", dest="passwd", action="store_true",
+                      help="pedir uma password nova")
 
     p_del = sub.add_parser("delete", help="apagar registo")
     p_del.add_argument("id", type=int)
@@ -239,15 +281,18 @@ def main():
     args = parser.parse_args()
 
     if args.comando == "init":
-        init()
-    elif args.comando == "add":
-        add(args.url, args.utilizador, args.password)
+        init(args.force)
+        return
+    verificar_init()
+    if args.comando == "add":
+        add(args.url, args.utilizador, pedir_password())
     elif args.comando == "list":
         listar()
     elif args.comando == "get":
         get(args.id)
     elif args.comando == "update":
-        update(args.id, args.url, args.user, args.passwd)
+        update(args.id, args.url, args.user,
+               pedir_password() if args.passwd else None)
     elif args.comando == "delete":
         delete(args.id)
 
