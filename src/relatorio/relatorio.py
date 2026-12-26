@@ -86,17 +86,26 @@ def ordenar_por_data(eventos):
 
 def guardar_sqlite(eventos, caminho_db):
     """Guarda os eventos em SQLite. Devolve (novos, total na base de dados)."""
+    # pode haver varios eventos iguais no mesmo segundo: o numero de ordem
+    # distingue-os, e importar o mesmo CSV outra vez continua a nao duplicar
+    vistos = Counter()
+    linhas = []
+    agora = datetime.now().isoformat(timespec="seconds")
+    for e in eventos:
+        chave = (e["servico"], e["timestamp"], e["ip"], e["detalhe"])
+        vistos[chave] += 1
+        data = e["_dt"].isoformat() if e["_dt"] else None
+        linhas.append((e["servico"], e["timestamp"], e["ip"], e["pais"],
+                       e["detalhe"], vistos[chave], data, agora))
+
     con = sqlite3.connect(caminho_db)
     con.execute("""CREATE TABLE IF NOT EXISTS eventos (
                        servico TEXT, timestamp TEXT, ip TEXT, pais TEXT, detalhe TEXT,
-                       data TEXT, importado_em TEXT,
-                       UNIQUE (servico, timestamp, ip, detalhe))""")
-    agora = datetime.now().isoformat(timespec="seconds")
+                       ordem INTEGER, data TEXT, importado_em TEXT,
+                       UNIQUE (servico, timestamp, ip, detalhe, ordem))""")
     antes = con.total_changes
     con.executemany(
-        "INSERT OR IGNORE INTO eventos VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [(e["servico"], e["timestamp"], e["ip"], e["pais"], e["detalhe"],
-          e["_dt"].isoformat() if e["_dt"] else None, agora) for e in eventos])
+        "INSERT OR IGNORE INTO eventos VALUES (?, ?, ?, ?, ?, ?, ?, ?)", linhas)
     con.commit()
     novos = con.total_changes - antes
     total = con.execute("SELECT COUNT(*) FROM eventos").fetchone()[0]
