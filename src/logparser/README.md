@@ -22,4 +22,5 @@ sudo cp /var/log/apache2/access.log /tmp/apache_real.log
 # SSH real: exportar tentativas do journald
 sudo journalctl _COMM=sshd -o short | grep -iE "invalid user|Failed|from \[" > /tmp/auth_real.log
 ```
-Ha tambem logs sinteticos de exemplo em `exemplos/`.
+Ha tambem dois logs inventados em `exemplos/`, com IPs reservados para documentacao,
+para testar sem ter o SSH e o Apache a correr.

@@ -10,3 +10,4 @@ venv/
 *.zip
 *.vdi
 segredo_2fa.txt
+resultados/
